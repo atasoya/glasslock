@@ -9,8 +9,8 @@ enum Authenticator {
     }
 
     /// Throws the LocalAuthentication error so the caller can show why it failed.
-    static func authenticateWithTouchID() async throws {
-        let context = LAContext()
+    /// Call `context.invalidate()` to cancel a pending scan.
+    static func authenticateWithTouchID(_ context: LAContext) async throws {
         context.localizedFallbackTitle = "" // Password is entered on the glass, not in the system sheet.
         _ = try await context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: "unlock the screen")
     }

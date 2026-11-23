@@ -42,13 +42,17 @@ final class LockController {
         panel.onUnlock = { [weak self] in self?.unlock() }
         self.panel = panel
         buildWindows()
+        panel.startTouchID()
 
-        observe(NotificationCenter.default, NSApplication.didChangeScreenParametersNotification) { [weak self] in
+        observe(NotificationCenter.default, NSApplication.didChangeScreenParametersNotification) { [weak self] _ in
             self?.buildWindows()
         }
-        // If anything else gets activated (e.g. Spotlight), take focus straight back.
-        observe(NSWorkspace.shared.notificationCenter, NSWorkspace.didActivateApplicationNotification) { [weak self] in
-            guard let self, self.isLocked, self.panel?.isAuthenticating == false else { return }
+        // If a regular app gets activated, take focus straight back. Background agents are left alone,
+        // since the system Touch ID sheet is one of them.
+        observe(NSWorkspace.shared.notificationCenter, NSWorkspace.didActivateApplicationNotification) { [weak self] note in
+            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            guard let self, self.isLocked, app?.activationPolicy == .regular,
+                  app?.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return }
             NSApp.activate(ignoringOtherApps: true)
             self.windows.first?.makeKeyAndOrderFront(nil)
             self.panel?.focus()
@@ -59,6 +63,7 @@ final class LockController {
         guard isLocked else { return }
         isLocked = false
 
+        panel?.stopTouchID()
         stopEventTap()
         for (center, token) in observers { center.removeObserver(token) }
         observers = []
@@ -90,9 +95,9 @@ final class LockController {
         panel.focus()
     }
 
-    private func observe(_ center: NotificationCenter, _ name: Notification.Name, _ handler: @escaping @MainActor () -> Void) {
-        let token = center.addObserver(forName: name, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { handler() }
+    private func observe(_ center: NotificationCenter, _ name: Notification.Name, _ handler: @escaping @MainActor (Notification) -> Void) {
+        let token = center.addObserver(forName: name, object: nil, queue: .main) { note in
+            MainActor.assumeIsolated { handler(note) }
         }
         observers.append((center, token))
     }

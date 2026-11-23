@@ -1,11 +1,12 @@
 import AppKit
+import LocalAuthentication
 
-/// The blurred card on the glass with the password field and Touch ID button.
+/// The blurred card on the glass with the password field; Touch ID is listened for continuously.
 @MainActor
 final class UnlockPanel: NSVisualEffectView {
     var onUnlock: () -> Void = {}
-    /// True while the system Touch ID sheet is up, so the lock doesn't steal focus back from it.
-    private(set) var isAuthenticating = false
+    private var touchIDContext: LAContext?
+    private var listeningForTouchID = false
 
     private let field = NSSecureTextField()
     private let status = NSTextField(labelWithString: "")
@@ -24,7 +25,7 @@ final class UnlockPanel: NSVisualEffectView {
         icon.image = NSImage(systemSymbolName: "lock.fill", accessibilityDescription: "Locked")
         icon.symbolConfiguration = .init(pointSize: 28, weight: .regular)
 
-        let title = NSTextField(labelWithString: "Locked")
+        let title = NSTextField(labelWithString: Authenticator.canUseTouchID ? "Touch ID or enter password" : "Enter password")
         title.font = .boldSystemFont(ofSize: 15)
 
         field.placeholderString = "Password"
@@ -35,16 +36,7 @@ final class UnlockPanel: NSVisualEffectView {
         status.font = .systemFont(ofSize: 11)
         status.textColor = .secondaryLabelColor
 
-        var views: [NSView] = [icon, title, field]
-        if Authenticator.canUseTouchID {
-            let touchID = NSButton(title: "Use Touch ID", target: self, action: #selector(useTouchID))
-            touchID.image = NSImage(systemSymbolName: "touchid", accessibilityDescription: nil)
-            touchID.imagePosition = .imageLeading
-            views.append(touchID)
-        }
-        views.append(status)
-
-        let stack = NSStackView(views: views)
+        let stack = NSStackView(views: [icon, title, field, status])
         stack.orientation = .vertical
         stack.spacing = 10
         stack.edgeInsets = NSEdgeInsets(top: 20, left: 24, bottom: 16, right: 24)
@@ -90,20 +82,40 @@ final class UnlockPanel: NSVisualEffectView {
         }
     }
 
-    @objc private func useTouchID() {
-        guard !isAuthenticating else { return }
-        isAuthenticating = true
-        status.stringValue = ""
+    /// Keeps a Touch ID scan pending until it succeeds, re-arming after a cancel or failed match.
+    func startTouchID() {
+        guard Authenticator.canUseTouchID else { return }
+        listeningForTouchID = true
+        armTouchID()
+    }
+
+    func stopTouchID() {
+        listeningForTouchID = false
+        touchIDContext?.invalidate()
+        touchIDContext = nil
+    }
+
+    private func armTouchID() {
+        guard listeningForTouchID, touchIDContext == nil else { return }
+        let context = LAContext()
+        touchIDContext = context
         Task {
-            defer { isAuthenticating = false }
             do {
-                try await Authenticator.authenticateWithTouchID()
+                try await Authenticator.authenticateWithTouchID(context)
+                stopTouchID()
                 onUnlock()
             } catch {
-                status.stringValue = error.localizedDescription
-                NSApp.activate(ignoringOtherApps: true)
-                window?.makeKeyAndOrderFront(nil)
-                focus()
+                if touchIDContext === context { touchIDContext = nil }
+                switch (error as? LAError)?.code {
+                case .appCancel:
+                    return // stopTouchID() was called.
+                case .biometryLockout, .biometryNotAvailable, .biometryNotEnrolled:
+                    listeningForTouchID = false
+                    status.stringValue = "Touch ID unavailable. Use your password."
+                default:
+                    try? await Task.sleep(for: .seconds(1))
+                    armTouchID()
+                }
             }
         }
     }
