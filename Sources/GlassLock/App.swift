@@ -38,6 +38,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let menu = NSMenu()
         menu.delegate = self
 
+        let accessItem = NSMenuItem(title: "Allow Accessibility Access…", action: #selector(openAccessibilitySettings), keyEquivalent: "")
+        accessItem.target = self
+        accessItem.tag = MenuTag.accessibility
+        accessItem.image = NSImage(systemSymbolName: "exclamationmark.triangle.fill", accessibilityDescription: nil)
+        menu.addItem(accessItem)
+
         let lockItem = NSMenuItem(title: "Lock Now", action: #selector(lockNow), keyEquivalent: "")
         lockItem.target = self
         menu.addItem(lockItem)
@@ -45,7 +51,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         menu.addItem(.separator())
 
-        let shortcutItem = NSMenuItem(title: "Shortcut…", action: #selector(showSettings), keyEquivalent: "")
+        let shortcutItem = NSMenuItem(title: "Lock Shortcut…", action: #selector(showSettings), keyEquivalent: "")
         shortcutItem.target = self
         menu.addItem(shortcutItem)
 
@@ -69,12 +75,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if settingsWindow == nil {
             let recorder = ShortcutRecorder(shortcut: Shortcut.saved)
             recorder.onChange = { [weak self] in self?.apply($0) ?? false }
-            let row = NSStackView(views: [NSTextField(labelWithString: "Lock shortcut:"), recorder])
-            row.edgeInsets = NSEdgeInsets(top: 20, left: 20, bottom: 20, right: 20)
+            let note = NSTextField(wrappingLabelWithString: "Click, then press the new keys. Include ⌃ or ⌘. Esc cancels.")
+            note.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+            note.textColor = .secondaryLabelColor
+            note.preferredMaxLayoutWidth = 200
+
+            let grid = NSGridView(views: [
+                [NSTextField(labelWithString: "Lock shortcut:"), recorder],
+                [NSGridCell.emptyContentView, note],
+            ])
+            grid.column(at: 0).xPlacement = .trailing
+            grid.rowAlignment = .firstBaseline
+            grid.columnSpacing = 8
+            grid.rowSpacing = 6
+
+            let content = NSView()
+            grid.translatesAutoresizingMaskIntoConstraints = false
+            content.addSubview(grid)
+            NSLayoutConstraint.activate([
+                grid.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 20),
+                grid.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -20),
+                grid.topAnchor.constraint(equalTo: content.topAnchor, constant: 20),
+                grid.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -20),
+            ])
 
             let window = NSWindow(contentRect: .zero, styleMask: [.titled, .closable], backing: .buffered, defer: false)
             window.title = "GlassLock"
-            window.contentView = row
+            window.contentView = content
             window.isReleasedWhenClosed = false
             window.center()
             settingsWindow = window
@@ -99,6 +126,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return true
     }
 
+    @objc private func openAccessibilitySettings() {
+        LockController.requestAccessibilityIfNeeded()
+        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
+    }
+
     @objc private func toggleLaunchAtLogin() {
         let service = SMAppService.mainApp
         do {
@@ -117,10 +149,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 private enum MenuTag {
     static let launchAtLogin = 1
+    static let accessibility = 2
 }
 
 extension AppDelegate: NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
+        // Locking refuses to start without Accessibility, so surface the fix right in the menu.
+        menu.item(withTag: MenuTag.accessibility)?.isHidden = AXIsProcessTrusted()
         menu.item(withTag: MenuTag.launchAtLogin)?.state = SMAppService.mainApp.status == .enabled ? .on : .off
     }
 }

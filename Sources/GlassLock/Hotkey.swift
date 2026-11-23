@@ -92,7 +92,8 @@ final class ShortcutRecorder: NSButton {
 
     @objc private func startRecording() {
         guard monitor == nil else { return }
-        title = "Type shortcut…"
+        title = "Press shortcut…"
+        bezelColor = .controlAccentColor
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             self?.record(event)
             return nil
@@ -120,6 +121,7 @@ final class ShortcutRecorder: NSButton {
     private func stopRecording() {
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
+        bezelColor = nil
         title = shortcut.displayString
     }
 }

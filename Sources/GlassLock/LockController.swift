@@ -67,7 +67,7 @@ final class LockController {
         stopEventTap()
         for (center, token) in observers { center.removeObserver(token) }
         observers = []
-        windows.forEach { $0.orderOut(nil) }
+        fade(windows, to: 0) { [windows] in windows.forEach { $0.orderOut(nil) } }
         windows = []
         panel = nil
         if let activity { ProcessInfo.processInfo.endActivity(activity) }
@@ -90,9 +90,22 @@ final class LockController {
             panel.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -120),
         ])
 
-        windows.forEach { $0.orderFrontRegardless() }
+        windows.forEach {
+            $0.alphaValue = 0
+            $0.orderFrontRegardless()
+        }
         primary.makeKeyAndOrderFront(nil)
         panel.focus()
+        fade(windows, to: 1)
+    }
+
+    private func fade(_ windows: [NSWindow], to alpha: CGFloat, completion: (() -> Void)? = nil) {
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = reduceMotion ? 0 : 0.18
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            windows.forEach { $0.animator().alphaValue = alpha }
+        }, completionHandler: completion)
     }
 
     private func observe(_ center: NotificationCenter, _ name: Notification.Name, _ handler: @escaping @MainActor (Notification) -> Void) {
@@ -142,24 +155,6 @@ final class LockController {
         alert.messageText = "GlassLock needs Accessibility access"
         alert.informativeText = "Enable GlassLock in System Settings → Privacy & Security → Accessibility, then try again. It's needed to block system shortcuts while locked."
         alert.runModal()
-    }
-}
-
-/// Borderless windows can't become key by default; the primary shield must, to receive typing.
-private final class ShieldWindow: NSWindow {
-    override var canBecomeKey: Bool { true }
-    override var canBecomeMain: Bool { true }
-
-    init(screen: NSScreen) {
-        super.init(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
-        level = NSWindow.Level(rawValue: Int(CGShieldingWindowLevel()))
-        collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
-        isOpaque = false
-        // Fully clear pixels let clicks through, so keep a faint tint.
-        backgroundColor = NSColor.black.withAlphaComponent(0.12)
-        ignoresMouseEvents = false
-        isReleasedWhenClosed = false
-        setFrame(screen.frame, display: false)
     }
 }
 
