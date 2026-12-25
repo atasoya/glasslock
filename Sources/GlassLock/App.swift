@@ -29,11 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func setUpStatusItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        if let image = NSImage(systemSymbolName: "lock.display", accessibilityDescription: "GlassLock") {
-            item.button?.image = image
-        } else {
-            item.button?.title = "GL"
-        }
+        item.button?.image = StatusIcon.make()
 
         let menu = NSMenu()
         menu.delegate = self
